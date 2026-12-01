@@ -1,0 +1,15 @@
+name: Build upstream userspace
+on:
+  workflow_dispatch:
+    inputs:
+      system: {type: choice, options: [lfs, openkylin], required: true}
+permissions: {contents: read, actions: read}
+jobs:
+  lfs:
+    if: inputs.system == 'lfs'
+    uses: LinuxKernelBuilder/linux-lfs-builder/.github/workflows/baseline.yml@18238c5d150d61c49b87f4943ed048157f431d56
+    with: {revision: 18238c5d150d61c49b87f4943ed048157f431d56}
+  openkylin:
+    if: inputs.system == 'openkylin'
+    uses: LinuxKernelBuilder/openkylin-rootfs/.github/workflows/native.yml@3c77eb295c49bce1af71ce743cc0a201a0cb73cd
+    with: {arch: amd64, profile: minimal, release: nile}

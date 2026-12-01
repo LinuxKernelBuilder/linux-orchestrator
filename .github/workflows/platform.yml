@@ -1,0 +1,82 @@
+name: Platform delivery
+on:
+  pull_request:
+  push:
+    tags: ['platform-v*']
+  workflow_dispatch:
+    inputs:
+      lfs_run: {type: string, description: Successful locked LFS producer run}
+permissions: {contents: read, actions: read}
+jobs:
+  deliver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - run: python3 test.py
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/lfs-docker, ref: 835a8f181378a3ffcb35511eae72d881b00c002d, path: components/lfs-docker, persist-credentials: false}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/lfs-wsl, ref: 4090296e03da2c1fc7491cd36580d3befe840414, path: components/lfs-wsl, persist-credentials: false}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/linux-image-builder, ref: 1c99485d35170ad046ef2099969c2310e129dd80, path: components/linux-image-builder, persist-credentials: false}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/linux-testing-lab, ref: 5fc95c2ab7192fdddecc2489de7d113e2f8af4c2, path: components/linux-testing-lab, persist-credentials: false}
+      - name: Resolve and authenticate userspace
+        env:
+          REQUESTED_RUN: ${{ inputs.lfs_run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=${REQUESTED_RUN:-$(jq -r '.lfs_run // empty' acceptance.json)}
+          if [[ -n $id ]]; then
+            ./lfs-source.sh "$id" "$(jq -r .lfs_revision acceptance.json)" source
+          elif [[ $GITHUB_REF_TYPE == tag ]]; then
+            echo 'Release requires a locked successful LFS run' >&2; exit 1
+          else
+            ./source.sh amd64 source
+          fi
+      - run: sudo apt-get update -qq && sudo apt-get install -y busybox-static qemu-system-x86 zstd kmod cpio e2fsprogs
+      - name: Exercise Docker and create WSL tar from identical bytes
+        run: |
+          read -r digest archive < source/SHA256SUMS
+          mkdir evidence products root
+          components/lfs-docker/run.sh "source/$archive" "$digest" lkb:verified
+          docker run --rm --network none lkb:verified /bin/sh -ec 'uname -m; cat /etc/os-release || cat /etc/lfs-release' | tee evidence/docker.txt
+          components/lfs-wsl/run.sh "source/$archive" "$digest" products/userspace.tar
+          sudo tar --numeric-owner -xpf products/userspace.tar -C root
+      - name: Boot the signed custom kernel and execute the ext4 root
+        run: |
+          sudo components/linux-image-builder/run.sh root "$RUNNER_TEMP/disk.ext4"
+          sudo components/linux-testing-lab/run.sh "$RUNNER_TEMP/disk.ext4.vmlinuz" "$RUNNER_TEMP/disk.ext4.initrd.gz" evidence/serial.log "$RUNNER_TEMP/disk.ext4"
+          sha256sum products/userspace.tar | tee evidence/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: verified-userspace, path: products/userspace.tar, retention-days: 4}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: delivery-evidence, path: evidence/, retention-days: 14}
+  windows:
+    needs: deliver
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: verified-userspace, path: products}
+      - run: ./import.ps1 -Archive products/userspace.tar
+        shell: pwsh
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions: {contents: write, attestations: write, id-token: write}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: verified-userspace, path: products}
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with: {subject-path: products/userspace.tar}
+      - env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          (cd products && sha256sum userspace.tar > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes products/*
