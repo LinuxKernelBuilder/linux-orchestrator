@@ -17,3 +17,5 @@
 boot-and-docker 工件提供压缩 ext4、配套内核与 initrd 和 docker save 归档，可用 zstd 恢复。Windows 导入成功后，平台使用 GitHub OIDC 为测试过的五个文件签署来源证明，并逐个运行 gh attestation verify。标签草稿发行仅收录用户空间及配套 94 份源文件、书籍和构建指令。
 
 Build upstream userspace 支持 lfs、openkylin 和 kernel。前两者通过同一次运行内的工件自动进入分发、WSL 和签名作业。kernel 复用既有原生编译、源码验签和启动检查。Component checks 可独立选择 16 个实验或构建组件并调用对应固定版本的工作流。
+
+LFS 分发作业还会在刚生成的 LFS 容器中断网编译并运行 BLFS libuv 1.51.0。源码预取后按同一条 SHA-256 锁定，测试输出收入 delivery-evidence。

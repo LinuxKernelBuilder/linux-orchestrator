@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       component: {type: choice, required: true, options: [linux-blfs-builder, linux-toolchain-builder, linux-package-builder, linux-image-builder, linux-testing-lab, linux-benchmark-lab, linux-bootstrap-lab, linux-reproducible-builds, linux-cross-builder, linux-security-lab, lfs-rootfs, lfs-docker, lfs-wsl, openwrt-builder, linux-mcp, research-lab]}
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 jobs:
   linux-blfs-builder:
     if: inputs.component == 'linux-blfs-builder'
-    uses: LinuxKernelBuilder/linux-blfs-builder/.github/workflows/integration.yml@a3352420c6f9dd93ea62aa9ff05de677dc3f6188
+    uses: LinuxKernelBuilder/linux-blfs-builder/.github/workflows/integration.yml@e78661b70a91eaeee1e61f17997beede618617c3
   linux-toolchain-builder:
     if: inputs.component == 'linux-toolchain-builder'
     uses: LinuxKernelBuilder/linux-toolchain-builder/.github/workflows/integration.yml@fc804eb004e40a7fb008a9ab482afcf2c5fde8ab
@@ -51,7 +51,7 @@ jobs:
     uses: LinuxKernelBuilder/openwrt-builder/.github/workflows/integration.yml@c86151379d882da9c1c2223dbb3c8aea63f0b529
   linux-mcp:
     if: inputs.component == 'linux-mcp'
-    uses: LinuxKernelBuilder/linux-mcp/.github/workflows/integration.yml@7af1bd9079358eae18db7b108badf4cd36b66c58
+    uses: LinuxKernelBuilder/linux-mcp/.github/workflows/integration.yml@b91b760f019f6164254dc70f8e0723d0be5a681c
   research-lab:
     if: inputs.component == 'research-lab'
     uses: LinuxKernelBuilder/research-lab/.github/workflows/integration.yml@d58ddf986d95dd95dc94563ddb390201fbf06bc1

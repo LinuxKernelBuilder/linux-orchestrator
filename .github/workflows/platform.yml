@@ -62,6 +62,20 @@ jobs:
           docker run --rm --network none lkb:verified /bin/sh -ec 'uname -m; cat /etc/os-release || cat /etc/lfs-release' | tee evidence/docker.txt
           components/lfs-wsl/run.sh "source/$archive" "$digest" products/userspace.tar
           sudo tar --numeric-owner -xpf products/userspace.tar -C root
+      - name: Check out the BLFS extension
+        if: inputs.local_system == 'lfs' || steps.input.outputs.lfs_run != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: LinuxKernelBuilder/linux-blfs-builder
+          ref: e78661b70a91eaeee1e61f17997beede618617c3
+          path: components/blfs
+          persist-credentials: false
+      - name: Compile and execute BLFS libuv in the built LFS container
+        if: inputs.local_system == 'lfs' || steps.input.outputs.lfs_run != ''
+        run: |
+          curl -fsSL --retry 3 https://github.com/libuv/libuv/archive/refs/tags/v1.51.0.tar.gz -o components/blfs/libuv.tar.gz
+          docker run --rm --network none --mount "type=bind,src=$PWD/components/blfs,dst=/recipe,readonly" \
+            -w /recipe -e LIBUV_ARCHIVE=/recipe/libuv.tar.gz lkb:verified /bin/bash ./test.sh | tee evidence/blfs.txt
       - name: Boot the signed custom kernel and execute the ext4 root
         run: |
           sudo components/linux-image-builder/run.sh root "$RUNNER_TEMP/disk.ext4"
