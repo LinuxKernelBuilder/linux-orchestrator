@@ -1,0 +1,31 @@
+name: Build upstream userspace
+on:
+  pull_request:
+    paths: ['.github/workflows/produce.yml']
+  workflow_dispatch:
+    inputs:
+      system: {type: choice, options: [lfs, openkylin, kernel], required: true}
+permissions: {contents: read, actions: read}
+jobs:
+  lfs:
+    if: inputs.system == 'lfs'
+    uses: LinuxKernelBuilder/linux-lfs-builder/.github/workflows/baseline.yml@18238c5d150d61c49b87f4943ed048157f431d56
+    with: {revision: 18238c5d150d61c49b87f4943ed048157f431d56}
+  openkylin:
+    if: inputs.system == 'openkylin' || github.event_name == 'pull_request'
+    uses: LinuxKernelBuilder/openkylin-rootfs/.github/workflows/native.yml@3c77eb295c49bce1af71ce743cc0a201a0cb73cd
+    with: {arch: amd64, profile: minimal, release: nile}
+  deliver:
+    needs: [lfs, openkylin]
+    if: |
+      always() && !cancelled() &&
+      ((needs.lfs.result == 'success' && inputs.system == 'lfs') ||
+       (needs.openkylin.result == 'success' && (inputs.system == 'openkylin' || github.event_name == 'pull_request')))
+    permissions: {contents: read, actions: read, attestations: write, id-token: write}
+    uses: ./.github/workflows/platform.yml
+    with: {local_system: "${{ inputs.system || 'openkylin' }}"}
+  kernel:
+    if: inputs.system == 'kernel'
+    uses: XXTX-TOP/Linux-kernel_deb_builder/.github/workflows/kernel.yml@f2478feb4b5ae805b635c56e5d15e2e4961cf35a
+    permissions: {contents: read, actions: read, packages: read}
+    with: {architecture: amd64, boot_test: true}

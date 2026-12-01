@@ -1,0 +1,151 @@
+name: Platform delivery
+on:
+  pull_request:
+  push:
+    tags: ['platform-v*']
+  workflow_call:
+    inputs:
+      local_system:
+        description: Consume upstream artifact from this workflow run
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      lfs_run: {type: string, description: Successful locked LFS producer run}
+permissions: {contents: read, actions: read}
+jobs:
+  deliver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - run: python3 test.py
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/lfs-docker, ref: 835a8f181378a3ffcb35511eae72d881b00c002d, path: components/lfs-docker, persist-credentials: false}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/lfs-wsl, ref: 4090296e03da2c1fc7491cd36580d3befe840414, path: components/lfs-wsl, persist-credentials: false}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/linux-image-builder, ref: 1c99485d35170ad046ef2099969c2310e129dd80, path: components/linux-image-builder, persist-credentials: false}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/linux-testing-lab, ref: 5fc95c2ab7192fdddecc2489de7d113e2f8af4c2, path: components/linux-testing-lab, persist-credentials: false}
+      - id: input
+        name: Select a producer
+        env: {REQUESTED_RUN: '${{ inputs.lfs_run }}'}
+        run: |
+          id=${REQUESTED_RUN:-$(jq -r '.lfs_run // empty' acceptance.json)}
+          if [[ -n $id ]]; then [[ $id =~ ^[1-9][0-9]*$ ]]; fi
+          if [[ $GITHUB_REF_TYPE == tag && -z $id ]]; then exit 1; fi
+          echo "lfs_run=$id" >> "$GITHUB_OUTPUT"
+      - if: inputs.local_system == '' && steps.input.outputs.lfs_run == ''
+        uses: LinuxKernelBuilder/openkylin-rootfs/platform-source@c802c30cc138dcbcbcedde3929ea3cf59048f165
+        with: {arch: amd64, directory: source}
+      - if: inputs.local_system == '' && steps.input.outputs.lfs_run != ''
+        env: {LFS_RUN: '${{ steps.input.outputs.lfs_run }}', GH_TOKEN: '${{ github.token }}'}
+        run: ./lfs-source.sh "$LFS_RUN" "$(jq -r .lfs_revision acceptance.json)" source
+      - if: inputs.local_system == 'lfs' || inputs.local_system == 'openkylin'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.local_system == 'lfs' && 'lfs-amd64' || 'nile-amd64-minimal' }}
+          path: source
+      - if: inputs.local_system == 'openkylin'
+        working-directory: source
+        run: |
+          sha256sum --check openkylin-rootfs-amd64-minimal.sha256
+          grep -Ex '[0-9a-f]{64}  openkylin-rootfs-amd64-minimal.tar.gz' openkylin-rootfs-amd64-minimal.sha256 > SHA256SUMS
+      - run: sudo apt-get update -qq && sudo apt-get install -y busybox-static qemu-system-x86 zstd kmod cpio e2fsprogs
+      - name: Exercise Docker and create WSL tar from identical bytes
+        run: |
+          read -r digest archive < source/SHA256SUMS
+          mkdir evidence products root
+          components/lfs-docker/run.sh "source/$archive" "$digest" lkb:verified
+          docker run --rm --network none lkb:verified /bin/sh -ec 'uname -m; cat /etc/os-release || cat /etc/lfs-release' | tee evidence/docker.txt
+          components/lfs-wsl/run.sh "source/$archive" "$digest" products/userspace.tar
+          sudo tar --numeric-owner -xpf products/userspace.tar -C root
+      - name: Check out the BLFS extension
+        if: inputs.local_system == 'lfs' || steps.input.outputs.lfs_run != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: LinuxKernelBuilder/linux-blfs-builder
+          ref: e78661b70a91eaeee1e61f17997beede618617c3
+          path: components/blfs
+          persist-credentials: false
+      - name: Compile and execute BLFS libuv in the built LFS container
+        if: inputs.local_system == 'lfs' || steps.input.outputs.lfs_run != ''
+        run: |
+          curl -fsSL --retry 3 https://github.com/libuv/libuv/archive/refs/tags/v1.51.0.tar.gz -o components/blfs/libuv.tar.gz
+          docker run --rm --network none --mount "type=bind,src=$PWD/components/blfs,dst=/recipe,readonly" \
+            -w /recipe -e LIBUV_ARCHIVE=/recipe/libuv.tar.gz lkb:verified /bin/bash ./test.sh | tee evidence/blfs.txt
+      - name: Boot the signed custom kernel and execute the ext4 root
+        run: |
+          sudo components/linux-image-builder/run.sh root "$RUNNER_TEMP/disk.ext4"
+          sudo components/linux-testing-lab/run.sh "$RUNNER_TEMP/disk.ext4.vmlinuz" "$RUNNER_TEMP/disk.ext4.initrd.gz" evidence/serial.log "$RUNNER_TEMP/disk.ext4"
+          mkdir -p images
+          sudo zstd -T0 -3 "$RUNNER_TEMP/disk.ext4" -c > images/disk.ext4.zst
+          cp "$RUNNER_TEMP/disk.ext4.vmlinuz" "$RUNNER_TEMP/disk.ext4.initrd.gz" images/
+          docker save lkb:verified | zstd -T0 -3 > images/docker.tar.zst
+          (cd images && sha256sum -- * > SHA256SUMS)
+          sha256sum products/userspace.tar | tee evidence/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: verified-userspace, path: products/userspace.tar, retention-days: 4}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: boot-and-docker, path: images/, compression-level: 0, retention-days: 4}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: delivery-evidence, path: evidence/, retention-days: 14}
+  windows:
+    needs: deliver
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: verified-userspace, path: products}
+      - run: ./import.ps1 -Archive products/userspace.tar
+        shell: pwsh
+  attest:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, attestations: write, id-token: write}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: verified-userspace, path: products}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: boot-and-docker, path: images}
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: |
+            products/userspace.tar
+            images/disk.ext4.zst
+            images/disk.ext4.vmlinuz
+            images/disk.ext4.initrd.gz
+            images/docker.tar.zst
+      - env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          for file in products/userspace.tar images/disk.ext4* images/docker.tar.zst; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          done
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: attest
+    runs-on: ubuntu-24.04
+    permissions: {contents: write, attestations: write, id-token: write}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {persist-credentials: false}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: LinuxKernelBuilder/research-lab, ref: d58ddf986d95dd95dc94563ddb390201fbf06bc1, path: research, persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: verified-userspace, path: products}
+      - name: Assemble corresponding sources and builder instructions
+        run: |
+          export LFS_REVISION=$(jq -r .lfs_revision acceptance.json)
+          export EXPECTED_LOCK="$PWD/packages.sha256"
+          research/source-kit.sh "$PWD/products/lfs-source.tar.zst"
+          (cd products && sha256sum -- * > SHA256SUMS)
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with: {subject-path: products/SHA256SUMS}
+      - env: {GH_TOKEN: '${{ github.token }}'}
+        run: gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes products/*

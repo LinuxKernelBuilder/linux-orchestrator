@@ -1,0 +1,57 @@
+name: Component checks
+on:
+  pull_request:
+    paths: ['.github/workflows/checks.yml']
+  workflow_dispatch:
+    inputs:
+      component: {type: choice, required: true, options: [linux-blfs-builder, linux-toolchain-builder, linux-package-builder, linux-image-builder, linux-testing-lab, linux-benchmark-lab, linux-bootstrap-lab, linux-reproducible-builds, linux-cross-builder, linux-security-lab, lfs-rootfs, lfs-docker, lfs-wsl, openwrt-builder, linux-mcp, research-lab]}
+permissions: {contents: read, actions: read}
+jobs:
+  linux-blfs-builder:
+    if: inputs.component == 'linux-blfs-builder'
+    uses: LinuxKernelBuilder/linux-blfs-builder/.github/workflows/integration.yml@e78661b70a91eaeee1e61f17997beede618617c3
+  linux-toolchain-builder:
+    if: inputs.component == 'linux-toolchain-builder'
+    uses: LinuxKernelBuilder/linux-toolchain-builder/.github/workflows/integration.yml@fc804eb004e40a7fb008a9ab482afcf2c5fde8ab
+  linux-package-builder:
+    if: inputs.component == 'linux-package-builder'
+    uses: LinuxKernelBuilder/linux-package-builder/.github/workflows/integration.yml@2fa98ba865a2b203b5dd125b3a5cf57e7bfb5085
+  linux-image-builder:
+    if: inputs.component == 'linux-image-builder'
+    uses: LinuxKernelBuilder/linux-image-builder/.github/workflows/integration.yml@abf65e21487f64bd10771eb32ab1a298fa1d6a9e
+  linux-testing-lab:
+    if: inputs.component == 'linux-testing-lab'
+    uses: LinuxKernelBuilder/linux-testing-lab/.github/workflows/integration.yml@2e6ef6751955d6c7d3d5eb84d0f9f22869cbd65b
+  linux-benchmark-lab:
+    if: inputs.component == 'linux-benchmark-lab'
+    uses: LinuxKernelBuilder/linux-benchmark-lab/.github/workflows/integration.yml@aac53f047d5207ba7ccf5ff63db59d43d79c20c5
+  linux-bootstrap-lab:
+    if: inputs.component == 'linux-bootstrap-lab'
+    uses: LinuxKernelBuilder/linux-bootstrap-lab/.github/workflows/integration.yml@37782e5b7d1e73f73dc5de04ae5027aeba82c764
+  linux-reproducible-builds:
+    if: inputs.component == 'linux-reproducible-builds'
+    uses: LinuxKernelBuilder/linux-reproducible-builds/.github/workflows/integration.yml@33fd21492395a1c6b6f3cc9a103f43646410f242
+  linux-cross-builder:
+    if: inputs.component == 'linux-cross-builder' || github.event_name == 'pull_request'
+    uses: LinuxKernelBuilder/linux-cross-builder/.github/workflows/integration.yml@c7e0cbfab821360eda6573fd3a9d729748b35e9f
+  linux-security-lab:
+    if: inputs.component == 'linux-security-lab'
+    uses: LinuxKernelBuilder/linux-security-lab/.github/workflows/integration.yml@d5837bbebf6378e54d497097483a67d6f79ba800
+  lfs-rootfs:
+    if: inputs.component == 'lfs-rootfs'
+    uses: LinuxKernelBuilder/lfs-rootfs/.github/workflows/integration.yml@d763dbee3af1e149142a0a54f25f79bfd2c1d49e
+  lfs-docker:
+    if: inputs.component == 'lfs-docker'
+    uses: LinuxKernelBuilder/lfs-docker/.github/workflows/integration.yml@46f95a784ef9da95c152375b84d20042e8d7b6be
+  lfs-wsl:
+    if: inputs.component == 'lfs-wsl'
+    uses: LinuxKernelBuilder/lfs-wsl/.github/workflows/integration.yml@6b83ac9f1c31f611d4c8055f827eeb56950ce2cf
+  openwrt-builder:
+    if: inputs.component == 'openwrt-builder'
+    uses: LinuxKernelBuilder/openwrt-builder/.github/workflows/integration.yml@c86151379d882da9c1c2223dbb3c8aea63f0b529
+  linux-mcp:
+    if: inputs.component == 'linux-mcp'
+    uses: LinuxKernelBuilder/linux-mcp/.github/workflows/integration.yml@b91b760f019f6164254dc70f8e0723d0be5a681c
+  research-lab:
+    if: inputs.component == 'research-lab'
+    uses: LinuxKernelBuilder/research-lab/.github/workflows/integration.yml@d58ddf986d95dd95dc94563ddb390201fbf06bc1
