@@ -3,6 +3,12 @@ on:
   pull_request:
   push:
     tags: ['platform-v*']
+  workflow_call:
+    inputs:
+      local_system:
+        description: Consume upstream artifact from this workflow run
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       lfs_run: {type: string, description: Successful locked LFS producer run}
@@ -31,12 +37,22 @@ jobs:
           if [[ -n $id ]]; then [[ $id =~ ^[1-9][0-9]*$ ]]; fi
           if [[ $GITHUB_REF_TYPE == tag && -z $id ]]; then exit 1; fi
           echo "lfs_run=$id" >> "$GITHUB_OUTPUT"
-      - if: steps.input.outputs.lfs_run == ''
+      - if: inputs.local_system == '' && steps.input.outputs.lfs_run == ''
         uses: LinuxKernelBuilder/openkylin-rootfs/platform-source@c802c30cc138dcbcbcedde3929ea3cf59048f165
         with: {arch: amd64, directory: source}
-      - if: steps.input.outputs.lfs_run != ''
+      - if: inputs.local_system == '' && steps.input.outputs.lfs_run != ''
         env: {LFS_RUN: '${{ steps.input.outputs.lfs_run }}', GH_TOKEN: '${{ github.token }}'}
         run: ./lfs-source.sh "$LFS_RUN" "$(jq -r .lfs_revision acceptance.json)" source
+      - if: inputs.local_system == 'lfs' || inputs.local_system == 'openkylin'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.local_system == 'lfs' && 'lfs-amd64' || 'nile-amd64-minimal' }}
+          path: source
+      - if: inputs.local_system == 'openkylin'
+        working-directory: source
+        run: |
+          sha256sum --check openkylin-rootfs-amd64-minimal.sha256
+          grep -Ex '[0-9a-f]{64}  openkylin-rootfs-amd64-minimal.tar.gz' openkylin-rootfs-amd64-minimal.sha256 > SHA256SUMS
       - run: sudo apt-get update -qq && sudo apt-get install -y busybox-static qemu-system-x86 zstd kmod cpio e2fsprogs
       - name: Exercise Docker and create WSL tar from identical bytes
         run: |

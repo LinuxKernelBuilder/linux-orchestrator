@@ -15,3 +15,5 @@
 推送 platform-v* 标签时，工作流要求成功的 LFS 生产运行和完整 Windows 验收，并生成 GitHub 构建来源证明和 draft Release。正式发布前需核对再分发文件对应的上游许可证、对应源码与构建说明。工件有保留期限，历史运行成功和当前仍可下载是两个独立状态。
 
 boot-and-docker 工件提供压缩 ext4、配套内核与 initrd 和 docker save 归档，可用 zstd 恢复。Windows 导入成功后，平台使用 GitHub OIDC 为测试过的五个文件签署来源证明，并逐个运行 gh attestation verify。标签草稿发行仅收录用户空间及配套 94 份源文件、书籍和构建指令。
+
+Build upstream userspace 支持 lfs、openkylin 和 kernel。前两者通过同一次运行内的工件自动进入分发、WSL 和签名作业。kernel 复用既有原生编译、源码验签和启动检查。Component checks 可独立选择 16 个实验或构建组件并调用对应固定版本的工作流。
